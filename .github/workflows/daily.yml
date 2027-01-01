@@ -5,7 +5,7 @@ name: Daily sbiz24 grants update
 # 갱신된 사이트는 Firebase Hosting(https://sajang-radar.web.app)에도 바로 배포합니다.
 on:
   schedule:
-    - cron: "0 22 * * *"
+    - cron: "17 22 * * *"
   workflow_dispatch:
 
 permissions:
