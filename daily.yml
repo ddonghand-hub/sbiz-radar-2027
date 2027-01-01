@@ -1,0 +1,74 @@
+name: Daily sbiz24 grants update
+
+# 매일 07:00 KST(전날 22:00 UTC) 소상공인24 공고를 다시 수집해
+# data/grants.json · data/grants.js 를 갱신하고, 새 공고는 백엔드(Apps Script)로 넘겨 알림 메일을 보냅니다.
+on:
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-sbiz-radar
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore detail cache
+        uses: actions/cache/restore@v4
+        with:
+          path: raw/details_cache.json
+          key: sbiz-details-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            sbiz-details-
+
+      - name: Snapshot previous grant ids
+        run: |
+          mkdir -p /tmp/radar
+          python3 - <<'PY'
+          import json
+          data = json.load(open('data/grants.json', encoding='utf-8'))
+          ids = [str(g.get('id')) for g in data.get('grants', []) if g.get('id')]
+          json.dump(ids, open('/tmp/radar/prev_ids.json', 'w', encoding='utf-8'), ensure_ascii=False)
+          print(f'이전 공고 id {len(ids)}건 저장')
+          PY
+
+      - name: Fetch sbiz24 grants (list + detail)
+        run: python3 scripts/fetch_sbiz24.py --detail all
+
+      - name: Send new announcements to backend (ingest)
+        env:
+          RADAR_INGEST_TOKEN: ${{ secrets.RADAR_INGEST_TOKEN }}
+        run: python3 scripts/notify_ingest.py --prev /tmp/radar/prev_ids.json --data data/grants.json
+
+      - name: Commit and push updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/grants.json data/grants.js
+          if git diff --cached --quiet; then
+            echo "데이터 변경 없음 — 커밋하지 않습니다."
+          else
+            git commit -m "chore: daily sbiz24 grants update $(TZ=Asia/Seoul date +%F)"
+            git push
+          fi
+
+      - name: Save detail cache
+        if: always() && hashFiles('raw/details_cache.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: raw/details_cache.json
+          key: sbiz-details-${{ github.run_id }}-${{ github.run_attempt }}
