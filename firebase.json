@@ -4,10 +4,16 @@
     "ignore": [
       "firebase.json",
       "**/.*",
+      "**/.*/**",
+      ".git/**",
+      ".github/**",
       "raw/**",
       "scripts/**",
+      "backend/**",
       "README.md",
-      "backend/**"
+      "insurance-plan.md",
+      "*.md",
+      "*.zip"
     ],
     "headers": [
       {

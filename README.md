@@ -3,9 +3,9 @@
 **2027년 소상공인 지원금·대출·바우처 공고를 한 화면에서 매칭·필터·저장하는 모바일 웹 MVP.**
 소상공인24(`sbiz24.kr`) 공개 JSON API에서 실제로 수집한 공고 **698건**을 그대로 사용합니다. 샘플·더미 데이터 없음.
 
-- 🌐 **공개 주소(GitHub Pages)**: https://ddonghand-hub.github.io/sbiz-radar-2027/
+- 🌐 **공개 주소**: **https://sajang-radar.web.app** (Firebase Hosting, 2027-01-01 추가) — 예전 주소 https://ddonghand-hub.github.io/sbiz-radar-2027/ (GitHub Pages)도 같은 내용으로 계속 열립니다.
 - 💻 **저장소(공개)**: https://github.com/ddonghand-hub/sbiz-radar-2027 — `backend/Code.gs` 등 백엔드 파일은 올리지 않습니다(`.gitignore`).
-- ⏰ **매일 07:00 KST 자동 갱신**: GitHub Actions(`.github/workflows/daily.yml`)가 소상공인24를 다시 수집해 `data/grants.json`·`data/grants.js`를 커밋 → Pages 자동 재배포, 새 공고는 백엔드(`action:"ingest"`)로 넘겨 알림 메일 발송
+- ⏰ **매일 07:00 KST 자동 갱신**: GitHub Actions(`.github/workflows/daily.yml`)가 소상공인24를 다시 수집해 `data/grants.json`·`data/grants.js`를 커밋 → GitHub Pages 자동 재배포 + **Firebase Hosting(`sajang-radar.web.app`)에도 자동 배포**, 새 공고는 백엔드(`action:"ingest"`)로 넘겨 알림 메일 발송
 
 - 모바일 퍼스트(최대 폭 480px 중앙 정렬, PC에서도 깔끔한 카드 셸)
 - 빌드 없는 단일 정적 웹(HTML/CSS/JS) → 파일 두 번 눌러 열어도(`file://`) 되고, GitHub Pages·Firebase Hosting에 그대로 올라감
@@ -183,13 +183,13 @@ python3 scripts/fetch_sbiz24.py --limit 20        # 테스트용
 0 7 * * * cd /path/to/sbiz-radar-2027 && /usr/bin/python3 scripts/fetch_sbiz24.py --detail all >> fetch.log 2>&1
 ```
 
-### Firebase Hosting 배포 (선택 · 이번에는 GitHub Pages 사용)
+### Firebase Hosting 배포 (2027-01-01 적용 — 공개 주소 `https://sajang-radar.web.app`)
 
-```bash
-cd sbiz-radar-2027
-firebase deploy --only hosting --project <프로젝트ID>
-# firebase.json: public "." / ignore: firebase.json, raw/**, scripts/**, README.md, **/.*
-```
+- Firebase 프로젝트 `sajang-radar`(표시 이름 sajang-support-radar, Spark 무료)의 기본 사이트가 곧 `https://sajang-radar.web.app`.
+- 수동 배포: 사이트 파일만 있는 폴더에서 `firebase deploy --only hosting --project sajang-radar`.
+- 자동 배포: 워크플로 마지막 두 단계 — `Authenticate to Google Cloud (OIDC)`(google-github-actions/auth@v2) → `npx --yes firebase-tools@15 deploy --only hosting --project sajang-radar --non-interactive`. 매일 갱신 커밋 뒤에 바로 실행됩니다.
+- 인증: **GitHub OIDC → 서비스 계정**(키·토큰 저장 없음). 서비스 계정 `firebase-host-deployer@sajang-radar.iam.gserviceaccount.com`, Workload Identity Pool `github` / provider `github-oidc`(제공자 `https://token.actions.githubusercontent.com`, 조건 `assertion.repository_owner == 'ddonghand-hub'`, 바인딩은 `attribute.repository/ddonghand-hub/sbiz-radar-2027`만), 프로젝트 역할 `roles/firebasehosting.admin`·`roles/serviceusage.serviceUsageConsumer`·`roles/firebase.viewer`. 워크플로에 `id-token: write` 권한 추가.
+- `firebase.json`: `public "."`, `ignore` = `firebase.json`, `**/.*`, `**/.*/**`, `.git/**`, `.github/**`, `raw/**`, `scripts/**`, `backend/**`, `README.md`, `insurance-plan.md`, `*.md`, `*.zip` → 배포되는 파일은 `index.html`·`styles.css`·`app.js`·`data/grants.json`·`data/grants.js` 5개뿐입니다. `/data/**`에는 `Cache-Control: no-cache, max-age=0`.
 
 정적 파일만 있으므로 배포 후 별도 서버 로직 없이 동작합니다.
 
@@ -270,7 +270,7 @@ firebase deploy --only hosting --project <프로젝트ID>
 - **원본 상태 표기 우선**: 접수 상태는 소상공인24의 `신청가능/신청예정/신청마감/기관문의` 값을 따릅니다. 일부 공고는 접수기간과 상태가 어긋나 보일 수 있으니 원문 확인이 필요합니다.
 - **원문 링크**: 소상공인24 상세는 해시 라우트(`#/pbanc/{sn}` 등)라 자바스크립트가 켜진 브라우저에서 열려야 합니다.
 - **데이터 크기**: `grants.json` 1.59MB(전체 698건 상세 포함). 그대로 서빙 가능하며, gzip 적용 시 약 300KB 수준입니다.
-- **공개 배포**: GitHub Pages(`https://ddonghand-hub.github.io/sbiz-radar-2027/`)에 배포되어 있습니다(11장). Firebase Hosting은 사용하지 않았습니다.
+- **공개 배포**: **https://sajang-radar.web.app**(Firebase Hosting, 매일 자동 배포)과 https://ddonghand-hub.github.io/sbiz-radar-2027/(GitHub Pages)에 같은 내용으로 배포되어 있습니다(11장).
 - 수집 시점(2027-01-01 15:52 KST) 이후 새 공고·마감 변화는 `scripts/fetch_sbiz24.py` 재실행으로 갱신됩니다.
 
 ---
@@ -333,11 +333,12 @@ firebase deploy --only hosting --project <프로젝트ID>
 | 항목 | 내용 |
 |---|---|
 | 저장소 | https://github.com/ddonghand-hub/sbiz-radar-2027 (공개, 기본 브랜치 `main`) |
-| 공개 사이트 | **https://ddonghand-hub.github.io/sbiz-radar-2027/** — GitHub Pages, `main` 브랜치 `/(root)`, HTTPS 강제, `.nojekyll` |
+| 공개 사이트 | **https://sajang-radar.web.app** — Firebase Hosting, 프로젝트 `sajang-radar`(Spark 무료), 매일 자동 배포 |
+| 공개 사이트(옛 주소) | https://ddonghand-hub.github.io/sbiz-radar-2027/ — GitHub Pages, `main` 브랜치 `/(root)`, HTTPS 강제, `.nojekyll` (같은 내용, 계속 유지) |
 | 매일 자동 수집 | `.github/workflows/daily.yml` — `cron "0 22 * * *"`(07:00 KST) + `workflow_dispatch` |
 | 저장소 Secret | `RADAR_INGEST_TOKEN` (Actions → Secrets) → 워크플로 env `RADAR_INGEST_TOKEN` |
 | Apps Script 스크립트 속성 | `INGEST_TOKEN` (같은 값), 기존 `RADAR_SPREADSHEET_ID` |
-| 배포 방식 | GitHub Pages를 우선 사용(무료·저장소 푸시만으로 재배포). Firebase Hosting은 쓰지 않음 — `firebase.json`은 그대로 둠 |
+| 배포 방식 | GitHub Pages(푸시 시 자동) + **Firebase Hosting 자동 배포**(워크플로 `Authenticate to Google Cloud (OIDC)` → `firebase deploy --only hosting --project sajang-radar`). GitHub Secret 추가 없음(OIDC, `id-token: write`) |
 
 ### 검증 기록 (2027-01-01)
 
@@ -346,6 +347,8 @@ firebase deploy --only hosting --project <프로젝트ID>
 - **`ingest` 실동작 테스트**: 가짜 공고 2건(`TEST-INGEST-0001`, `TEST-INGEST-0002`)과 임시 알림 신청자(경기·보조금/바우처·업종 키워드 임대료)로 확인 — 업종 불일치 시 발송 0통, 일치 시 `alerted:1`, 중복 id는 `skippedSeen:1`. 메일 수신 확인: 오지웅 님 요약(`[지원금 레이더] 새 공고 1건 · 알림 1통 발송`, `신청 조건에 맞는 새 공고 1건`, `새 공고 1건 · 알림 0통 발송`), `알림신청` 행의 알림횟수 1·마지막알림시각 갱신 확인. **테스트 후 `수집이력`의 TEST 행 2개·`알림신청` 테스트 행·테스트 메일 3통·임시 Google Doc 모두 삭제/휴지통 처리.**
 - **라이브 점검(Playwright 390×844)**: https://ddonghand-hub.github.io/sbiz-radar-2027/ — 콘솔 에러 0·페이지 예외 0, `data/grants.json` 200, 카드 12장, 매칭 128건, 데이터 스탬프 "소상공인24 실제 공고 698건", 상담 신청 1건 실제 제출 → 완료 화면·`상담신청` 시트 1행 기록 → 알림 메일 수신 → 이후 행/메일 삭제. 스크린샷: `downloads/sbiz-radar-2027-live.png`, `downloads/sbiz-radar-2027-live-consult.png`
 - `backend/Code.gs`는 공개 사이트에서 404(`https://ddonghand-hub.github.io/sbiz-radar-2027/backend/Code.gs`), 저장소 파일 목록에도 없음.
+- **새 주소 배포·검증(2027-01-01 17:31~17:38 KST)** — https://sajang-radar.web.app : Cloud Shell에서 사이트 파일만 zip으로 올려 첫 배포(5개 파일) → Playwright 라이브 점검 **PASS**(콘솔·페이지 에러 0, `data/grants.json` 200, 카드 12장·매칭 128건, 상담 신청 1건 실제 제출 → 완료 화면 "접수 시각 2027-01-01 17:32:36 KST"·`상담신청` 시트 1행·알림 메일 1통 → 테스트 행 clear·메일 trash). 스크린샷 `downloads/sbiz-radar-2027-newurl.png`. README.md·firebase.json·`.git`·`.github`·`scripts`·`backend` 모두 404.
+- **자동 배포 첫 실행(`workflow_dispatch`, run 53114095109)**: 성공. 커밋 `da074e8`("chore: daily sbiz24 grants update 2027-01-01", 17:37:39 KST) → 배포 스텝 `found 60 files`(체크아웃에 `.git`·`.github`가 포함되어 `**/.*`만으로는 부족했음) → `firebase.json` ignore를 `**/.*/**`·`.git/**`·`.github/**`로 보강 후 재실행에서 5개 파일만 배포 확인. 새 주소 `data/grants.json`의 `meta.generatedAt` = `2027-01-01T17:37:38+09:00`(GitHub Pages와 동일) 확인.
 
 ### 남은 일 · 주의
 
