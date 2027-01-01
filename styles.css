@@ -1223,3 +1223,52 @@ a { color: inherit; }
 .notice-box p.privacy-line { margin-top: 6px; }
 
 .submit-btn:disabled { opacity: .6; cursor: default; }
+
+/* ---------- 상담 신청: 관심 있는 것(복수 선택 체크 칩) ---------- */
+.check-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.check-chip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.check-chip input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.check-chip span {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.check-chip small {
+  display: inline;
+  margin-left: 3px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.check-chip:has(input:checked) {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  box-shadow: 0 0 0 2px rgba(31, 79, 224, .10);
+}
+.field-hint {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}

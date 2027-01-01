@@ -8,7 +8,7 @@
   <title>사장님 지원금 레이더 — 2027 소상공인 지원금 자동 매칭</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="styles.css?v=20270101b">
+  <link rel="stylesheet" href="styles.css?v=20270101c">
 </head>
 <body>
   <div class="app" id="app">
@@ -339,6 +339,21 @@
             </label>
           </div>
 
+          <div class="field">
+            <span class="field-label">관심 있는 것 <em>(복수 선택 가능 · 안 고르면 정부지원금 신청 도움)</em></span>
+            <div class="check-chips" id="consultInterest" role="group" aria-label="관심 있는 것 (복수 선택 가능)">
+              <label class="check-chip">
+                <input type="checkbox" name="interestItem" value="정부지원금 신청 도움">
+                <span>정부지원금 신청 도움</span>
+              </label>
+              <label class="check-chip">
+                <input type="checkbox" name="interestItem" value="사장님 보험 점검">
+                <span>사장님 보험 점검 <small>화재·배상책임·휴업 등</small></span>
+              </label>
+            </div>
+            <p class="field-hint">보험 점검은 현재 보장(화재·배상책임·휴업 등)이 비어 있지 않은지 정리해 드리는 상담이에요. 가입을 강요하지 않습니다.</p>
+          </div>
+
           <label class="field">
             <span class="field-label">한 줄 문의 <em>(선택)</em></span>
             <textarea id="consultMessage" name="message" rows="3" maxlength="300" placeholder="예: 2027년 임차료 지원 사업을 신청할 수 있나요?"></textarea>
@@ -348,7 +363,7 @@
             <input id="consultConsent" name="consent" type="checkbox">
             <span>
               <b>개인정보 수집·이용에 동의합니다 (필수)</b>
-              <small>수집 항목: 이름·휴대폰·업종·지역 / 목적: 지원금 상담 연락 / 보관: 오지웅 님 구글 계정 내 스프레드시트</small>
+              <small>수집 항목: 이름·휴대폰·업종·지역·관심 항목 / 목적: 지원금·보험 점검 상담 연락 / 보관: 오지웅 님 구글 계정 내 스프레드시트</small>
             </span>
           </label>
           <span class="field-error" id="consultConsentError" hidden>개인정보 수집·이용에 동의해 주세요.</span>
@@ -382,6 +397,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="data/grants.js"></script>
-  <script src="app.js?v=20270101b"></script>
+  <script src="app.js?v=20270101c"></script>
 </body>
 </html>

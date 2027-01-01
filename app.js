@@ -768,11 +768,33 @@
   }
 
   /* ---------- 무료 상담 신청 모달 ---------- */
+  var INTEREST_DEFAULT = '정부지원금 신청 도움';
+
+  function interestBoxes() {
+    if (!el.consultForm) return [];
+    return Array.prototype.slice.call(el.consultForm.querySelectorAll('input[name="interestItem"]'));
+  }
+
+  /* '관심 있는 것' 체크값 → 배열. 아무것도 안 고르면 기본 '정부지원금 신청 도움' */
+  function getConsultInterests() {
+    var picked = [];
+    interestBoxes().forEach(function (cb) {
+      if (cb.checked && picked.indexOf(cb.value) < 0) picked.push(cb.value);
+    });
+    if (!picked.length) picked.push(INTEREST_DEFAULT);
+    return picked;
+  }
+
+  function resetConsultInterests() {
+    interestBoxes().forEach(function (cb) { cb.checked = false; });
+  }
+
   function openConsult() {
     lastFocus = document.activeElement;
     el.consultDone.hidden = true;
     el.consultFormWrap.hidden = false;
     clearConsultErrors();
+    resetConsultInterests();
 
     if (!el.consultRegion.dataset.ready) {
       el.consultRegion.innerHTML = REGIONS.map(function (r) {
@@ -845,13 +867,15 @@
     }
     if (firstBad) { firstBad.focus({ preventScroll: true }); return; }
 
+    var interests = getConsultInterests();
     var payload = {
       action: 'consult',
       name: name,
       phone: phoneRaw,
       industry: el.consultIndustry.value.trim(),
       region: el.consultRegion.value,
-      interest: el.consultCategory.value,
+      category: el.consultCategory.value,
+      interest: interests.join(', '),
       message: el.consultMessage.value.trim(),
       consent: true
     };
@@ -867,9 +891,10 @@
       el.consultFormWrap.hidden = true;
       el.consultDone.hidden = false;
       var cond = [payload.region === '전체' ? '전 지역' : payload.region,
-                  payload.interest === '전체' ? '전체 분야' : payload.interest];
+                  payload.category === '전체' ? '전체 분야' : payload.category];
       if (payload.industry) cond.push('업종 ' + payload.industry);
       el.consultDoneSummary.textContent = payload.name + ' 님 · ' + phoneRaw + '\n' + cond.join(' · ') +
+        '\n관심 항목: ' + payload.interest +
         (res && res.receivedAt ? '\n접수 시각 ' + res.receivedAt + ' KST' : '');
       el.consultFinish.focus({ preventScroll: true });
     }, function () {

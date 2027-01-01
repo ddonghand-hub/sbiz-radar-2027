@@ -289,14 +289,16 @@ firebase deploy --only hosting --project <프로젝트ID>
 | 백엔드 소스 사본 | `backend/Code.gs` (Apps Script 편집기의 Code.gs와 동일) |
 | 프런트 설정 위치 | `app.js` 상단 `var API_ENDPOINT = '…/exec';` 한 곳 |
 
-- 배포: 실행 계정 `나(ddonghand@gmail.com)`, 액세스 `모든 사용자`(Anyone). 배포 버전 4(2027-01-01 17:03 KST, `ingest` 추가). 배포 ID는 그대로라 `/exec` URL 변동 없음.
-- 스프레드시트 시트 3개: `상담신청`(접수시각·이름·휴대폰·업종·지역·관심분야·문의·유입경로·상태) / `알림신청`(접수시각·최근갱신시각·이메일·업종·지역·관심분야·상태·알림횟수·마지막알림시각) / `수집이력`(자동 점검용 내부 시트). 각 시트 1행 헤더는 고정·굵게.
+- 배포: 실행 계정 `나(ddonghand@gmail.com)`, 액세스 `모든 사용자`(Anyone). 배포 버전 5(2027-01-01 17:22 KST, 상담 `관심항목` 추가). 배포 ID는 그대로라 `/exec` URL 변동 없음.
+- 스프레드시트 시트 3개: `상담신청`(접수시각·이름·휴대폰·업종·지역·관심분야·문의·유입경로·상태·**관심항목**) / `알림신청`(접수시각·최근갱신시각·이메일·업종·지역·관심분야·상태·알림횟수·마지막알림시각) / `수집이력`(자동 점검용 내부 시트). 각 시트 1행 헤더는 고정·굵게. `관심항목`(J열)은 기존 시트에 헤더가 없으면 첫 상담 요청 때 오른쪽에 자동으로 덧붙는다.
 
 ### API
 
 - `POST /exec` — 본문은 **JSON 문자열을 `Content-Type: text/plain;charset=utf-8`로** 보냄(CORS preflight 회피). 서버는 헤더와 무관하게 `JSON.parse`.
-  - `{"action":"consult", name, phone, industry, region, interest, message, consent:true, page, utm}`
+  - `{"action":"consult", name, phone, industry, region, category, interest, message, consent:true, page, utm}`
     → 검증(이름/휴대폰 형식/동의) → `상담신청` 시트 기록 → 오지웅 님께 알림 메일 1통(`🔔 [지원금 레이더] 새 상담 신청 — {이름}`, 시트 링크 포함).
+    - `category` = '관심 분야' 셀렉트(보조금/바우처·금융/대출 등) → `관심분야` 열.
+    - `interest` = **'관심 있는 것'** 복수 선택을 콤마로 이은 문자열(예: `정부지원금 신청 도움, 사장님 보험 점검`) → `관심항목` 열(J열). 알려진 선택지(정부지원금 신청 도움 / 사장님 보험 점검)만 정리해 기록하고, 비어 있으면 기본 `정부지원금 신청 도움`. 알림 메일 본문에도 `· 관심 항목:` 줄로 찍힌다. (예전 요청처럼 `category` 없이 `interest`에 분야가 오면 그대로 `관심분야`로 받는 호환 유지)
   - `{"action":"subscribe", email, industry, region, category, page, utm}`
     → 검증(이메일 형식) → `알림신청` 시트 기록(같은 이메일 24시간 내 재신청은 새 행 없이 갱신) → **새 신청일 때만** 오지웅 님께 가벼운 알림 1통.
   - `{"action":"ingest", token, announcements:[{id,title,org,region[],regionText,category,funding,fundingLabel,status,period,openDate,closeDate,deadline,url,originalUrl,applyUrl,summary,target,targetGroup,keywords[],gubun}], baseline?:true}`
@@ -304,14 +306,16 @@ firebase deploy --only hosting --project <프로젝트ID>
     예시 응답: `{"ok":true,"mode":"ingest","received":2,"newCount":1,"skippedSeen":1,"alerted":1,"skipped":0,"mailQuotaBefore":88,"mailQuotaAfter":86,"errors":[]}`
   - 오류 응답: `{"ok":false,"error":"…","field":"name|phone|email|consent"}`
   - 시트 기록 시 `=`,`+`,`-`,`@`,`\t`로 시작하는 값은 앞에 `'`를 붙여 수식 실행을 막음.
-- `GET /exec?action=health` → `{"ok":true,"service":"sbiz-radar-2027-backend","version":"1.1.0","time":"…","timezone":"Asia/Seoul","spreadsheetReady":true}`
+- `GET /exec?action=health` → `{"ok":true,"service":"sbiz-radar-2027-backend","version":"1.2.0","time":"…","timezone":"Asia/Seoul","spreadsheetReady":true}`
 - 2027-01-01 수정: 알림 메일 수신자를 `donghand@gmail.com` → **`ddonghand@gmail.com`(오지웅 님 실제 계정)** 로 고쳤습니다. 또 지역 매칭에서 `전국` 공고가 특정 지역 신청자와도 맞도록, 알림 대상은 `상태=활성`만 받도록 고쳤습니다.
 
 ### 프런트 동작
 
-- 상담 신청: 홈 요약 카드의 **`무료 상담 신청하기`** 버튼 → 모달(이름·휴대폰·업종·지역·관심 분야·한 줄 문의·개인정보 수집 동의) → 접수 완료 화면(서버가 돌려준 접수 시각 표시). 서버에 닿지 않으면 완료 화면을 띄우지 않고 “지금은 신청을 서버로 보내지 못했어요” 오류를 보여줌.
+- 상담 신청: 홈 요약 카드의 **`무료 상담 신청하기`** 버튼 → 모달(이름·휴대폰·업종·지역·관심 분야·**관심 있는 것**·한 줄 문의·개인정보 수집 동의) → 접수 완료 화면(서버가 돌려준 접수 시각 표시). 서버에 닿지 않으면 완료 화면을 띄우지 않고 “지금은 신청을 서버로 보내지 못했어요” 오류를 보여줌.
+  - **관심 있는 것**(2027-01-01 추가): `정부지원금 신청 도움` / `사장님 보험 점검 (화재·배상책임·휴업 등)` 두 개 체크 칩(복수 선택). 아무것도 안 고르면 기본 `정부지원금 신청 도움`. 아래에 “보험 점검은 현재 보장(화재·배상책임·휴업 등)이 비어 있지 않은지 정리해 드리는 상담이에요. 가입을 강요하지 않습니다.” 안내 한 줄. 보험료 비교·가입 권유·수익 보장 표현은 넣지 않음.
+  - 수익화 연결: 상담 신청 리드의 `관심항목`이 `사장님 보험 점검`이면 소상공인 보험(화재·배상책임·휴업 등) 점검 연결 대상으로 본다.
 - 알림 신청: 성공하면 “알림 신청이 접수되었습니다”, 실패하면 “이 기기에만 저장됐어요”로 솔직하게 구분.
-- 캐시버스터: `index.html`에서 `styles.css?v=20270101b`, `app.js?v=20270101b`.
+- 캐시버스터: `index.html`에서 `styles.css?v=20270101c`, `app.js?v=20270101c`.
 - 검증 스크립트: `scripts/verify_forms.py` (Playwright, 390px ×2). 실행: `LD_LIBRARY_PATH=/workspace/work/libs/usr/lib/x86_64-linux-gnu:/workspace/work/libs/lib/x86_64-linux-gnu python3 scripts/verify_forms.py`
 
 ### 매일 자동 갱신 + 신규 공고 알림 — GitHub Actions + `ingest`로 해결
