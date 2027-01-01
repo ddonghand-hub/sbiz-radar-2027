@@ -1,0 +1,12 @@
+# Apps Script 백엔드(시트·토큰 관련) — 저장소에 올리지 않는다
+backend/
+
+# 소상공인24 상세 응답 캐시 — 자동 수집 워크플로가 GitHub Actions 캐시로 관리
+raw/
+
+__pycache__/
+*.pyc
+.DS_Store
+
+# 내부 메모(사이트에 올리지 않음)
+insurance-plan.md

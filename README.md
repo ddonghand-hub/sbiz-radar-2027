@@ -1,0 +1,333 @@
+# 🏛️ 사장님 지원금 레이더 (`sbiz-radar-2027`)
+
+**2027년 소상공인 지원금·대출·바우처 공고를 한 화면에서 매칭·필터·저장하는 모바일 웹 MVP.**
+소상공인24(`sbiz24.kr`) 공개 JSON API에서 실제로 수집한 공고 **698건**을 그대로 사용합니다. 샘플·더미 데이터 없음.
+
+- 모바일 퍼스트(최대 폭 480px 중앙 정렬, PC에서도 깔끔한 카드 셸)
+- 빌드 없는 단일 정적 웹(HTML/CSS/JS) → 파일 두 번 눌러 열어도(`file://`) 되고, Firebase Hosting에 그대로 올라감
+- 화이트/소프트 그레이 배경 + 짙은 네이비/로열 블루 포인트 (Pretendard), 모눈·점선 같은 장식 없음
+
+---
+
+## 1. 파일 구성
+
+```
+sbiz-radar-2027/
+├── index.html                 # 화면 구조 (앱바 · 매칭 요약 · 3초 필터 · 리스트 · 상세 바텀시트 · 알림 모달)
+├── styles.css                 # 디자인 토큰/스타일
+├── app.js                     # 데이터 로드 · 필터 · 정렬 · D-day 계산 · 저장 · 모달 로직
+├── data/
+│   ├── grants.json            # 수집·정규화된 공고 데이터 (698건, 약 1.59MB)
+│   └── grants.js              # 같은 데이터를 window.__GRANTS__ 로 감싼 파일 (file:// 오픈용)
+├── scripts/
+│   └── fetch_sbiz24.py        # 소상공인24 API 수집 스크립트 (매일 자동 갱신용)
+├── firebase.json              # (선택) Firebase Hosting 설정
+└── README.md
+```
+
+> `index.html`을 그냥 더블클릭해 열면 `data/grants.js`를 읽고, http(s)로 서빙하면 `data/grants.json`을 `no-store`로 새로 받아옵니다. 어느 쪽이든 같은 데이터입니다.
+
+---
+
+## 2. 실제 데이터 수집 결과 (2027-01-01 15:52 KST 기준)
+
+### 호출한 공개 API (인증·키 없음, 우회 없음, 요청 간 0.5초 이상 간격)
+
+| 용도 | 메서드 · 경로 | 비고 |
+|---|---|---|
+| 통합공고 목록 | `POST https://www.sbiz24.kr/api/combinePbanc/list` — `{"startRow":0,"endRow":100,"search":{}}` | 100건씩 8페이지(총 723행) |
+| 상세(소진공·지방정부, A·D) | `GET https://www.sbiz24.kr/api/pbanc/{pbancSn}` | 접수기간(시간 포함)·지원사업유형·공고 본문 |
+| 상세(유관기관, B) | `GET https://www.sbiz24.kr/api/exltdPbanc/{pbancId}` | 기업마당 원문 URL·지원분야·문의처·신청방법 |
+| 상세(대출상품, C) | `GET https://www.sbiz24.kr/api/loanProduct/{pbancSn}` | 금리·한도·기간·상환방법·대상 |
+
+공통 헤더: `Content-Type: application/json`, `Accept: application/json`, `Origin-Method: GET`, 일반 브라우저 `User-Agent`, `Referer: https://www.sbiz24.kr/`
+
+> 참고: 브리프에 적힌 `POST /api/pbanc/sbiz24PbancList`에 빈 `search`만 넣으면 서버가 `500 INTERNAL_SERVER_ERROR`를 반환합니다(소상공인24 웹 화면도 `searchValue`·`departNmListDisplay` 등 전체 필터 필드를 함께 보냅니다). 그래서 **통합공고 목록 API(`/api/combinePbanc/list`)** 로 소진공·유관기관·지방정부·대출상품을 한 번에 수집했고, 상세는 위 3개 상세 API로 보강했습니다. 모두 무인증으로 정상 응답(HTTP 200)했습니다.
+
+### 수집 규모
+
+- 목록 응답 **723행** → `pbancId`/`pbancSn` 중복 제거 후 **고유 공고 698건**
+  - 소진공 공고(A) 237 · 유관기관 공고(B) 395 · 대출상품(C) 42 · 지방정부 공고(D) 24
+- 상세 보강 **698 / 698건 성공 (실패 0)**
+- 원문 링크: 전 건 소상공인24 상세 URL 보유, 유관기관 394건은 기업마당 원문 URL 추가, 204건은 신청 페이지 URL 추가
+
+### 수집 시점 상태 (소상공인24 `aplyPsbltySe` + 마감일 기준)
+
+| 구분 | 건수 |
+|---|---|
+| 접수 중 (`신청가능` 428 + `기관문의` 17) | **445** (이 중 마감일 없이 상시·소진시 접수 372) |
+| 접수 예정 (`신청예정`) | **47** |
+| 마감 (`신청마감`·마감일 경과) | **206** |
+| 마감 임박(접수 중 & D-7 이내) | **28** |
+
+### 지원형태 비중 (자동 분류, 참고용)
+
+| 지원형태 | 건수 | 비중 |
+|---|---|---|
+| 보조금·지원사업 (`grant`, 상환 불필요 유형) | **533** | 76.4% |
+| 융자·대출 (`loan`) | **125** | 17.9% |
+| 보증 (`guarantee`) | **40** | 5.7% |
+
+### 분야 비중 (자동 분류, 참고용)
+
+| 분야 | 건수 |
+|---|---|
+| 보조금/바우처 | 268 |
+| 금융/대출 | 161 |
+| 기타 | 93 |
+| 기술/AI | 80 |
+| 고용/보험 | 68 |
+| 폐업/재기 | 28 |
+
+### 지원대상 묶음 (`targetGroup`)
+
+| 묶음 | 건수 | 기준 (`rcrtTypeCdNm`) |
+|---|---|---|
+| 소상공인·자영업 | 301 | 소상공인, 소상공인/예비창업자, 예비창업자, 전통시장, 점포철거, 소공인 등 |
+| 중소기업·창업 | 284 | 중소기업, 창업벤처, 사회적기업, 여성기업, 장애인기업 |
+| 기타·기관 | 113 | 기타(서민금융 대출상품 등), 위탁기관, 수행기관, 컨설턴트, 회계법인, 강사, 공급업체 |
+
+- 지역: 전국 공고 362건, 나머지는 서울·경기·인천·부산·대구·대전·울산·세종·강원·충북·충남·전북·**전남광주**·경북·경남·제주 (소상공인24 지역 태그 기준, `광주`/`전남` 태그는 2027 통합 표기인 `전남광주`로 묶음)
+
+---
+
+## 3. 화면 기능
+
+1. **실시간 매칭 요약 카드** — 현재 필터에 맞는 공고 수, 마감 임박(D-7 이내) 수, 상환 불필요(보조금·지원사업) vs 융자·대출(보증 포함) 수가 필터를 누를 때마다 갱신됩니다.
+2. **3초 필터**
+   - 상태: 접수 중 / 접수 예정 / 전체
+   - 지원대상: 전체 / **소상공인·자영업(기본값)** / 중소기업·창업 / 기타·기관
+   - 지역: 전체 + 16개 시·도 가로 스크롤 칩 (전국 공고는 어느 지역을 골라도 포함)
+   - 분야: 전체 / 금융·대출 / 보조금·바우처 / 기술·AI / 고용·보험 / 폐업·재기 / 기타
+   - 키워드 검색(공고명·기관·대상·키워드)
+   - 조건 초기화, 정렬(마감임박순·최신등록순), 12건씩 "더 보기"
+3. **공고 카드 & 상세 바텀시트** — D-day 배지(오늘 마감·D-n·시작일·상시·마감), 분야/지원형태 배지, 소관기관·지원대상, 접수기간, 지역. 상세에서는 접수기간(시각 포함), 지원대상, 지역, 지원형태, 분야, 지원사업유형·지원분야, 수행·취급기관, 문의처, 신청방법, 공고 요약(펼치기), 대출상품이면 금리·한도·기간·상환방법 그리드, **원문 공고 바로가기 버튼**(소상공인24 / 기업마당 / 신청 페이지), **관심 공고 저장**.
+4. **관심 공고 저장(localStorage)** — 카드 북마크 또는 상세 시트에서 저장, 상단 "관심" 버튼으로 저장한 공고만 모아보기. 새로고침·재방문에도 유지.
+5. **알림 신청 모달(수익화 퍼널 데모)** — "내 조건에 맞는 새 공고, 알림 받기" → 이메일(필수)·업종·관심 지역·관심 분야 입력 → localStorage 저장. **"지금은 실제 카톡·이메일 발송 서버가 연결되어 있지 않아 이 기기에만 저장됩니다"** 를 폼과 완료 화면 양쪽에 명시. 신청 내역 목록·삭제 지원.
+6. **하단 고지** — `출처: 소상공인24 / 중소벤처기업부 2027년 통합공고 기준 · 신청 전 반드시 원문 공고를 확인하세요` + 데이터 기준 시각·상세 보강 건수·자동 분류 참고 안내.
+
+### 날짜 계산 방식
+
+- "오늘"은 **Asia/Seoul 기준 오늘 날짜**로 방문 시점에 계산하므로, 정적 배포 후에도 D-day·마감 임박 표시가 자동으로 맞습니다.
+- 접수 상태는 소상공인24가 내려준 공식 상태값(`aplyPsbltySe`)을 우선 따르고, 마감일이 지났으면 마감으로 처리합니다. D-day는 접수 마감일(`closeDate`)로 계산합니다.
+- 소상공인24 원본에서 접수기간과 상태 표기가 서로 어긋나는 공고(예: 기간은 2026-02~2027-02인데 상태가 `신청예정`인 소공인특화지원센터 모집 40건)는 **원본 상태 표기를 그대로 존중**했습니다.
+
+---
+
+## 4. 자동 분류 규칙 (탐색용 · 참고용)
+
+원문 공고의 공식 분류가 아니라 화면 탐색을 돕는 태그입니다. 상세 화면과 푸터에 "자동 분류(참고)"라고 표시합니다.
+
+- **분야(`category`)**
+  1. `bizType == 대출상품` → `금융/대출`
+  2. 제목에 폐업·재기·희망리턴·철거·재창업·사업정리·점포정리·위기 소상공인 → `폐업/재기`
+  3. 유관기관 공고의 소상공인24 `지원분야(대)`(금융·인력·기술·수출·내수·경영·창업) 매핑
+  4. 제목 키워드 규칙(고용/보험 → 금융/대출 → 기술/AI → 보조금/바우처 → 기타) (`scripts/fetch_sbiz24.py`의 `CATEGORY_RULES`)
+- **지원형태(`funding`)**: 대출상품·제목의 대출/융자/자금/이차보전 또는 소상공인24 중분류 `융자` → `loan`, 중분류·제목의 보증 → `guarantee`, 그 외 → `grant(보조금·지원사업)`
+- **지역(`region`)**: 유관기관 공고는 해시태그의 16개 시·도 토큰(13개 이상이면 전국), 지방정부 공고는 기관명, 대출상품은 `서비스제공지역`, 소진공 공고는 전국
+- **지원대상(`targetGroup`)**: `rcrtTypeCdNm`을 3개 묶음으로 정리
+
+> 실제 지원 대상·상환 여부·금액·마감은 원문 공고를 기준으로 확인해야 합니다.
+
+---
+
+## 5. 로컬에서 열기
+
+```bash
+# 방법 1) 그냥 파일 열기 (grants.js 사용)
+open index.html            # 또는 브라우저로 더블클릭
+
+# 방법 2) 로컬 서버 (grants.json 새로 받아옴)
+cd sbiz-radar-2027
+python3 -m http.server 8000
+# → http://localhost:8000/index.html
+```
+
+---
+
+## 6. 데이터 갱신 (매일 자동화)
+
+### 스크립트 직접 실행
+
+```bash
+python3 scripts/fetch_sbiz24.py                   # 목록 + '접수중/예정'만 상세 보강 (기본, 매일 자동화용)
+python3 scripts/fetch_sbiz24.py --detail all      # 전체 공고 상세 보강 (최초 1회 권장, 약 6~7분)
+python3 scripts/fetch_sbiz24.py --detail none     # 목록만
+python3 scripts/fetch_sbiz24.py --refresh         # 상세 캐시 무시하고 다시 호출
+python3 scripts/fetch_sbiz24.py --limit 20        # 테스트용
+```
+
+- 요청 간 **0.5초 이상** 간격을 지키며, 상세 응답은 `raw/details_cache.json`에 캐시되어 재실행 시 이어서 진행됩니다.
+- 결과는 `data/grants.json`과 `data/grants.js`에 **함께** 저장됩니다.
+- 표준 라이브러리만 사용(별도 pip 설치 불필요, Python 3.10+).
+
+### GitHub Actions 예시 (매일 07:00 KST = 전날 22:00 UTC)
+
+`.github/workflows/update-grants.yml`
+
+```yaml
+name: Update sbiz24 grants
+
+on:
+  schedule:
+    - cron: "0 22 * * *"   # 07:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch sbiz24 grants
+        run: python3 scripts/fetch_sbiz24.py --detail all
+      - name: Commit updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/grants.json data/grants.js
+          git diff --cached --quiet || git commit -m "chore: update sbiz24 grants $(date -u +%F)"
+          git push
+```
+
+### 리눅스 crontab 예시
+
+```cron
+0 7 * * * cd /path/to/sbiz-radar-2027 && /usr/bin/python3 scripts/fetch_sbiz24.py --detail all >> fetch.log 2>&1
+```
+
+### Firebase Hosting 배포 (선택 · 이번 MVP에서는 **배포하지 않음**)
+
+```bash
+cd sbiz-radar-2027
+firebase deploy --only hosting --project <프로젝트ID>
+# firebase.json: public "." / ignore: firebase.json, raw/**, scripts/**, README.md, **/.*
+```
+
+정적 파일만 있으므로 배포 후 별도 서버 로직 없이 동작합니다.
+
+---
+
+## 7. `data/grants.json` 스키마
+
+```jsonc
+{
+  "meta": {
+    "appName": "사장님 지원금 레이더",
+    "slug": "sbiz-radar-2027",
+    "generatedAt": "2027-01-01T15:52:36+09:00",
+    "generatedDate": "2027-01-01",
+    "source": "소상공인24 공개 API (통합공고 목록 / 상세)",
+    "sourceUrl": "https://www.sbiz24.kr",
+    "apiEndpoints": ["POST /api/combinePbanc/list", "GET /api/pbanc/{pbancSn}", "GET /api/exltdPbanc/{pbancId}", "GET /api/loanProduct/{pbancSn}"],
+    "sampleData": false,
+    "total": 698,
+    "enrichedCount": 698,
+    "countsAtFetch": { "open": 445, "upcoming": 47, "closed": 206, "rolling": 372, "closingSoon": 28 },
+    "classifyNote": "…",
+    "disclaimer": "출처: 소상공인24 / 중소벤처기업부 2027년 통합공고 기준 · 신청 전 반드시 원문 공고를 확인하세요"
+  },
+  "grants": [
+    {
+      "id": "SN872",                       // pbancId 또는 SN+pbancSn
+      "gubun": "A",                        // A 소진공 / B 유관기관 / C 대출상품 / D 지방정부
+      "source": "소진공 공고",
+      "title": "…", "org": "소상공인시장진흥공단",
+      "bizType": "공단지원사업",
+      "target": "소상공인", "targetGroup": "소상공인·자영업", "targetDetail": "",
+      "periodText": "2026-12-09 ~ 2027-01-08",
+      "openDate": "2026-12-09", "openTime": "10:00", "closeDate": "2027-01-08", "closeTime": "17:00",
+      "statusRaw": "신청가능",
+      "region": ["전국"], "regionText": "전국",
+      "category": "폐업/재기", "funding": "grant", "fundingLabel": "보조금·지원사업",
+      "summary": "공고 본문에서 HTML을 걷어낸 요약(최대 600자)",
+      "supportType": "희망리턴패키지-재기사업화", "supportField": "",
+      "performer": "", "contact": "", "applyMethod": "",
+      "detailUrl": "https://www.sbiz24.kr/#/pbanc/872",
+      "originalUrl": "", "applyUrl": "", "relatedUrl": "",
+      "loan": null,                        // 대출상품(C)만 {limit, rate, rateType, term, repay, operation, target, condition, fee}
+      "keywords": ["…"],
+      "registeredAt": "2026-12-08T…", "updatedAt": "…", "enriched": true
+    }
+  ]
+}
+```
+
+---
+
+## 8. 검증 결과 (Playwright · Chromium 159, 390px 모바일 뷰포트)
+
+`57 / 57` 체크 통과:
+
+- 초기 화면: 매칭 128건(소상공인·자영업 · 전국 · 전체 분야 · 접수 중), 마감 임박 2건, 상환 불필요 56건 + 융자·대출 72건 = 128건, 카드 12장, "더 보기(116건 남음)", 가로 오버플로 없음, 콘솔·페이지 예외 0
+- 필터: 지원대상(전체 445건 ↔ 소상공인·자영업 128건), 지역(경기 30건), 분야(고용/보험 1건), 상태(접수 예정·전체), 검색("바우처" 34건), 조건 초기화, 정렬(최신등록순), 더 보기(24장), 결과 없음 빈 상태
+- 상세: 바텀시트 열림·제목 일치·원문 링크(`https://www.sbiz24.kr/#/pbanc/872`)·정보 행 7개·요약, 유관기관 공고는 기업마당 원문 링크까지, 대출상품은 금리·한도 그리드 8칸
+- 저장: 상세에서 저장 → localStorage 1건 → 상단 카운트 1 → 새로고침 후 유지 → 카드 북마크 on → "관심 공고만 보기" 1건
+- 알림: 모달 열림 → 잘못된 이메일 오류 표시 → 정상 제출 → 완료 화면·localStorage 1건 저장 → 닫기
+- `file://`로 직접 열어도 동작(128건, 예외 없음)
+- 데스크톱 1280px: 480px 중앙 정렬, 가로 오버플로 없음
+
+스크린샷:
+- `downloads/sbiz-radar-2027-home.png` — 상단 헤더 + 매칭 요약 + 필터 + 공고 리스트
+- `downloads/sbiz-radar-2027-detail.png` — 공고 상세 바텀시트
+- `downloads/sbiz-radar-2027-notify.png` — (보너스) 알림 신청 완료 모달
+
+---
+
+## 9. 한계와 주의사항
+
+- ~~**알림 발송 백엔드 미연결**~~ → **2027-01-01 연결됨(10장 참고)**: 상담·알림 신청은 Apps Script 웹 앱 → 구글 스프레드시트 → 알림 메일로 실제 동작합니다. 매일 자동 신규 공고 조회만 소상공인24의 구글 서버 접속 차단으로 막혀 있습니다.
+- **자동 분류는 참고용**: `category`·`funding`·`targetGroup`은 공고명과 소상공인24 분류 필드를 바탕으로 한 규칙 기반 분류이므로, "상환 불필요" 배지가 실제 무상 지원을 보장하지 않습니다.
+- **원본 상태 표기 우선**: 접수 상태는 소상공인24의 `신청가능/신청예정/신청마감/기관문의` 값을 따릅니다. 일부 공고는 접수기간과 상태가 어긋나 보일 수 있으니 원문 확인이 필요합니다.
+- **원문 링크**: 소상공인24 상세는 해시 라우트(`#/pbanc/{sn}` 등)라 자바스크립트가 켜진 브라우저에서 열려야 합니다.
+- **데이터 크기**: `grants.json` 1.59MB(전체 698건 상세 포함). 그대로 서빙 가능하며, gzip 적용 시 약 300KB 수준입니다.
+- **외부 배포 없음**: Firebase Hosting 등 외부 배포는 수행하지 않았습니다(로컬 MVP 제작·검증까지).
+- 수집 시점(2027-01-01 15:52 KST) 이후 새 공고·마감 변화는 `scripts/fetch_sbiz24.py` 재실행으로 갱신됩니다.
+
+---
+
+## 10. 백엔드 연결 (2027-01-01 추가) — 상담 신청 · 알림 신청 실동작
+
+프런트의 상담 신청·알림 신청 폼이 **Google Apps Script 웹 앱**으로 실제 전송되고, 신청 내용이 오지웅 님 구글 계정의 스프레드시트에 쌓이며 알림 메일이 발송됩니다. (무료 한도만 사용 — Firebase Cloud Functions/Blaze 미사용)
+
+### 구성
+
+| 항목 | 값 |
+|---|---|
+| Apps Script 프로젝트 | `사장님지원금레이더_백엔드` — https://script.google.com/home/projects/1Dzppxcka3gESTC6o2YOgFXOF3e5rdwk5pgUybAeYIXVaK31ljX3Mh9_9/edit |
+| 웹 앱 실행 URL (`/exec`) | `https://script.google.com/macros/s/AKfycbwMsPlFCLm5HqTBwuwl3D2p20CQ6qf8na094RNXUxgnU0T-7lFGIwKyarTnqkFMKPgpkQ/exec` |
+| 스프레드시트 | `사장님 지원금 레이더 — 신청 접수` — https://docs.google.com/spreadsheets/d/1ueC9mxE_Cym2KGUlWH03lFNFzs7PpTipity1LhDqE7g/edit |
+| 백엔드 소스 사본 | `backend/Code.gs` (Apps Script 편집기의 Code.gs와 동일) |
+| 프런트 설정 위치 | `app.js` 상단 `var API_ENDPOINT = '…/exec';` 한 곳 |
+
+- 배포: 실행 계정 `나(ddonghand@gmail.com)`, 액세스 `모든 사용자`(Anyone). 배포 버전 3.
+- 스프레드시트 시트 3개: `상담신청`(접수시각·이름·휴대폰·업종·지역·관심분야·문의·유입경로·상태) / `알림신청`(접수시각·최근갱신시각·이메일·업종·지역·관심분야·상태·알림횟수·마지막알림시각) / `수집이력`(자동 점검용 내부 시트). 각 시트 1행 헤더는 고정·굵게.
+
+### API
+
+- `POST /exec` — 본문은 **JSON 문자열을 `Content-Type: text/plain;charset=utf-8`로** 보냄(CORS preflight 회피). 서버는 헤더와 무관하게 `JSON.parse`.
+  - `{"action":"consult", name, phone, industry, region, interest, message, consent:true, page, utm}`
+    → 검증(이름/휴대폰 형식/동의) → `상담신청` 시트 기록 → 오지웅 님께 알림 메일 1통(`🔔 [지원금 레이더] 새 상담 신청 — {이름}`, 시트 링크 포함).
+  - `{"action":"subscribe", email, industry, region, category, page, utm}`
+    → 검증(이메일 형식) → `알림신청` 시트 기록(같은 이메일 24시간 내 재신청은 새 행 없이 갱신) → **새 신청일 때만** 오지웅 님께 가벼운 알림 1통.
+  - 오류 응답: `{"ok":false,"error":"…","field":"name|phone|email|consent"}`
+  - 시트 기록 시 `=`,`+`,`-`,`@`,`\t`로 시작하는 값은 앞에 `'`를 붙여 수식 실행을 막음.
+- `GET /exec?action=health` → `{"ok":true,"service":"sbiz-radar-2027-backend","time":"…","timezone":"Asia/Seoul","spreadsheetReady":true}`
+
+### 프런트 동작
+
+- 상담 신청: 홈 요약 카드의 **`무료 상담 신청하기`** 버튼 → 모달(이름·휴대폰·업종·지역·관심 분야·한 줄 문의·개인정보 수집 동의) → 접수 완료 화면(서버가 돌려준 접수 시각 표시). 서버에 닿지 않으면 완료 화면을 띄우지 않고 “지금은 신청을 서버로 보내지 못했어요” 오류를 보여줌.
+- 알림 신청: 성공하면 “알림 신청이 접수되었습니다”, 실패하면 “이 기기에만 저장됐어요”로 솔직하게 구분.
+- 캐시버스터: `index.html`에서 `styles.css?v=20270101b`, `app.js?v=20270101b`.
+- 검증 스크립트: `scripts/verify_forms.py` (Playwright, 390px ×2). 실행: `LD_LIBRARY_PATH=/workspace/work/libs/usr/lib/x86_64-linux-gnu:/workspace/work/libs/lib/x86_64-linux-gnu python3 scripts/verify_forms.py`
+
+### 매일 자동 갱신 + 신규 공고 알림 — 현재 막힌 부분
+
+- `dailyRefresh()`(소상공인24 통합공고 목록 조회 → 신규 `pbancId`/`SN+pbancSn` 감지 → 조건(지역·분야·업종 키워드)이 맞는 알림 신청자에게 메일 → 오지웅 님께 요약 1통, 1회 최대 25통·하루 한도 확인)와 `installDailyTrigger()`(매일 07:00 KST)는 구현되어 있습니다.
+- **그러나 2027-01-01 기준 소상공인24가 구글 서버(Apps Script)발 접속을 거부합니다.** `UrlFetchApp`으로 `www.sbiz24.kr`(루트·http/https·비www 모두) 호출 시 `Exception: 사용할 수 없는 주소`가 나고, 같은 스크립트에서 `example.com`은 200을 받습니다. (PC/리눅스에서는 같은 API가 정상 응답) 그래서 매일 자동 조회는 실제로 동작하지 않았고, 실패가 매일 반복되면 오류 메일이 쌓이므로 **트리거는 삭제**했습니다. 네트워크가 열리면 편집기에서 `installDailyTrigger()`를 실행하면 됩니다.
+- `testAlertPipeline()`은 네트워크 없이 매칭·발송 로직만 가짜 공고 2건으로 시험하는 함수입니다(조건에 맞는 신청자 1명에게 실제 메일 발송 — 시험 후 지우거나 그대로 둬도 됨).
