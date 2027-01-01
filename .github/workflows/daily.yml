@@ -2,6 +2,7 @@ name: Daily sbiz24 grants update
 
 # 매일 07:00 KST(전날 22:00 UTC) 소상공인24 공고를 다시 수집해
 # data/grants.json · data/grants.js 를 갱신하고, 새 공고는 백엔드(Apps Script)로 넘겨 알림 메일을 보냅니다.
+# 갱신된 사이트는 Firebase Hosting(https://sajang-radar.web.app)에도 바로 배포합니다.
 on:
   schedule:
     - cron: "0 22 * * *"
@@ -9,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 concurrency:
   group: daily-sbiz-radar
@@ -72,3 +74,13 @@ jobs:
         with:
           path: raw/details_cache.json
           key: sbiz-details-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Firebase Hosting 배포: GitHub OIDC → 서비스 계정(키 없음). GitHub Secret 불필요.
+      - name: Authenticate to Google Cloud (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/802728562932/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: firebase-host-deployer@sajang-radar.iam.gserviceaccount.com
+
+      - name: Deploy site to Firebase Hosting (sajang-radar.web.app)
+        run: npx --yes firebase-tools@15 deploy --only hosting --project sajang-radar --non-interactive
