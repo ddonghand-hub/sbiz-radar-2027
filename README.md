@@ -3,8 +3,12 @@
 **2027년 소상공인 지원금·대출·바우처 공고를 한 화면에서 매칭·필터·저장하는 모바일 웹 MVP.**
 소상공인24(`sbiz24.kr`) 공개 JSON API에서 실제로 수집한 공고 **698건**을 그대로 사용합니다. 샘플·더미 데이터 없음.
 
+- 🌐 **공개 주소(GitHub Pages)**: https://ddonghand-hub.github.io/sbiz-radar-2027/
+- 💻 **저장소(공개)**: https://github.com/ddonghand-hub/sbiz-radar-2027 — `backend/Code.gs` 등 백엔드 파일은 올리지 않습니다(`.gitignore`).
+- ⏰ **매일 07:00 KST 자동 갱신**: GitHub Actions(`.github/workflows/daily.yml`)가 소상공인24를 다시 수집해 `data/grants.json`·`data/grants.js`를 커밋 → Pages 자동 재배포, 새 공고는 백엔드(`action:"ingest"`)로 넘겨 알림 메일 발송
+
 - 모바일 퍼스트(최대 폭 480px 중앙 정렬, PC에서도 깔끔한 카드 셸)
-- 빌드 없는 단일 정적 웹(HTML/CSS/JS) → 파일 두 번 눌러 열어도(`file://`) 되고, Firebase Hosting에 그대로 올라감
+- 빌드 없는 단일 정적 웹(HTML/CSS/JS) → 파일 두 번 눌러 열어도(`file://`) 되고, GitHub Pages·Firebase Hosting에 그대로 올라감
 - 화이트/소프트 그레이 배경 + 짙은 네이비/로열 블루 포인트 (Pretendard), 모눈·점선 같은 장식 없음
 
 ---
@@ -20,12 +24,16 @@ sbiz-radar-2027/
 │   ├── grants.json            # 수집·정규화된 공고 데이터 (698건, 약 1.59MB)
 │   └── grants.js              # 같은 데이터를 window.__GRANTS__ 로 감싼 파일 (file:// 오픈용)
 ├── scripts/
-│   └── fetch_sbiz24.py        # 소상공인24 API 수집 스크립트 (매일 자동 갱신용)
+│   ├── fetch_sbiz24.py        # 소상공인24 API 수집 스크립트 (매일 자동 갱신용)
+│   ├── notify_ingest.py       # 신규 공고 id만 골라 백엔드 /exec(action:"ingest")로 전달
+│   └── local_test_ingest.js   # ingest 로직 로컬 목 테스트 (QuickJS)
+├── .github/workflows/daily.yml # 매일 07:00 KST 자동 수집 · ingest · 커밋 · 푸시
+├── .nojekyll                  # GitHub Pages 정적 파일 그대로 서빙
 ├── firebase.json              # (선택) Firebase Hosting 설정
 └── README.md
 ```
 
-> `index.html`을 그냥 더블클릭해 열면 `data/grants.js`를 읽고, http(s)로 서빙하면 `data/grants.json`을 `no-store`로 새로 받아옵니다. 어느 쪽이든 같은 데이터입니다.
+> `backend/Code.gs`(Apps Script 백엔드 사본)와 `raw/`(상세 캐시)는 `.gitignore`로 저장소에서 제외됩니다. `backend/`는 로컬 작업 사본 전용입니다.
 
 ---
 
@@ -161,47 +169,21 @@ python3 scripts/fetch_sbiz24.py --limit 20        # 테스트용
 - 결과는 `data/grants.json`과 `data/grants.js`에 **함께** 저장됩니다.
 - 표준 라이브러리만 사용(별도 pip 설치 불필요, Python 3.10+).
 
-### GitHub Actions 예시 (매일 07:00 KST = 전날 22:00 UTC)
+### GitHub Actions 매일 자동 갱신 (실제 적용된 워크플로 — `.github/workflows/daily.yml`)
 
-`.github/workflows/update-grants.yml`
+- 트리거: `schedule: cron "0 22 * * *"` (= 매일 07:00 KST) + `workflow_dispatch`(수동 실행)
+- 흐름: 체크아웃 → Python 3.12 → 상세 캐시 복원(`actions/cache`, `raw/details_cache.json`) → 이전 `grants.json`의 공고 id 스냅샷 → `python3 scripts/fetch_sbiz24.py --detail all` → `python3 scripts/notify_ingest.py --prev … --data data/grants.json` → 변경 있으면 `data/grants.json`·`data/grants.js` 커밋·푸시 → 상세 캐시 저장
+- **신규 공고 알림**: 갱신 전 id 집합과 비교해 새 id만 `POST /exec {"action":"ingest","token":…,"announcements":[…]}`로 전송합니다. 토큰은 저장소 Secret **`RADAR_INGEST_TOKEN`** → 워크플로 env `RADAR_INGEST_TOKEN`으로만 참조하며, Apps Script의 스크립트 속성 `INGEST_TOKEN`과 같아야 합니다.
+- `ingest` 단계가 실패하면 커밋을 건너뛰어 다음 실행에서 같은 신규 공고를 다시 보냅니다(백엔드는 `수집이력` 시트로 중복 발송을 막음).
+- 상세 캐시 덕분에 첫 실행만 약 11분(698건 상세 수집), 이후 실행은 약 20초 안에 끝납니다.
 
-```yaml
-name: Update sbiz24 grants
-
-on:
-  schedule:
-    - cron: "0 22 * * *"   # 07:00 KST
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  update:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Fetch sbiz24 grants
-        run: python3 scripts/fetch_sbiz24.py --detail all
-      - name: Commit updated data
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/grants.json data/grants.js
-          git diff --cached --quiet || git commit -m "chore: update sbiz24 grants $(date -u +%F)"
-          git push
-```
-
-### 리눅스 crontab 예시
+### 로컬 crontab 예시
 
 ```cron
 0 7 * * * cd /path/to/sbiz-radar-2027 && /usr/bin/python3 scripts/fetch_sbiz24.py --detail all >> fetch.log 2>&1
 ```
 
-### Firebase Hosting 배포 (선택 · 이번 MVP에서는 **배포하지 않음**)
+### Firebase Hosting 배포 (선택 · 이번에는 GitHub Pages 사용)
 
 ```bash
 cd sbiz-radar-2027
@@ -271,6 +253,7 @@ firebase deploy --only hosting --project <프로젝트ID>
 - 알림: 모달 열림 → 잘못된 이메일 오류 표시 → 정상 제출 → 완료 화면·localStorage 1건 저장 → 닫기
 - `file://`로 직접 열어도 동작(128건, 예외 없음)
 - 데스크톱 1280px: 480px 중앙 정렬, 가로 오버플로 없음
+- **배포 후 라이브(GitHub Pages) 점검**: 콘솔 에러 0, `grants.json` 200, 카드 12·매칭 128건, 상담 신청 폼 실제 제출 성공(11장)
 
 스크린샷:
 - `downloads/sbiz-radar-2027-home.png` — 상단 헤더 + 매칭 요약 + 필터 + 공고 리스트
@@ -281,12 +264,13 @@ firebase deploy --only hosting --project <프로젝트ID>
 
 ## 9. 한계와 주의사항
 
-- ~~**알림 발송 백엔드 미연결**~~ → **2027-01-01 연결됨(10장 참고)**: 상담·알림 신청은 Apps Script 웹 앱 → 구글 스프레드시트 → 알림 메일로 실제 동작합니다. 매일 자동 신규 공고 조회만 소상공인24의 구글 서버 접속 차단으로 막혀 있습니다.
+- ~~**알림 발송 백엔드 미연결**~~ → **2027-01-01 연결됨(10장 참고)**: 상담·알림 신청은 Apps Script 웹 앱 → 구글 스프레드시트 → 알림 메일로 실제 동작합니다.
+- ~~**매일 자동 신규 공고 조회 막힘**~~ → **2027-01-01 해결(11장)**: 구글 서버가 소상공인24 접속을 막으므로, GitHub Actions가 매일 수집한 뒤 새 공고만 백엔드 `ingest`로 넘깁니다.
 - **자동 분류는 참고용**: `category`·`funding`·`targetGroup`은 공고명과 소상공인24 분류 필드를 바탕으로 한 규칙 기반 분류이므로, "상환 불필요" 배지가 실제 무상 지원을 보장하지 않습니다.
 - **원본 상태 표기 우선**: 접수 상태는 소상공인24의 `신청가능/신청예정/신청마감/기관문의` 값을 따릅니다. 일부 공고는 접수기간과 상태가 어긋나 보일 수 있으니 원문 확인이 필요합니다.
 - **원문 링크**: 소상공인24 상세는 해시 라우트(`#/pbanc/{sn}` 등)라 자바스크립트가 켜진 브라우저에서 열려야 합니다.
 - **데이터 크기**: `grants.json` 1.59MB(전체 698건 상세 포함). 그대로 서빙 가능하며, gzip 적용 시 약 300KB 수준입니다.
-- **외부 배포 없음**: Firebase Hosting 등 외부 배포는 수행하지 않았습니다(로컬 MVP 제작·검증까지).
+- **공개 배포**: GitHub Pages(`https://ddonghand-hub.github.io/sbiz-radar-2027/`)에 배포되어 있습니다(11장). Firebase Hosting은 사용하지 않았습니다.
 - 수집 시점(2027-01-01 15:52 KST) 이후 새 공고·마감 변화는 `scripts/fetch_sbiz24.py` 재실행으로 갱신됩니다.
 
 ---
@@ -305,7 +289,7 @@ firebase deploy --only hosting --project <프로젝트ID>
 | 백엔드 소스 사본 | `backend/Code.gs` (Apps Script 편집기의 Code.gs와 동일) |
 | 프런트 설정 위치 | `app.js` 상단 `var API_ENDPOINT = '…/exec';` 한 곳 |
 
-- 배포: 실행 계정 `나(ddonghand@gmail.com)`, 액세스 `모든 사용자`(Anyone). 배포 버전 3.
+- 배포: 실행 계정 `나(ddonghand@gmail.com)`, 액세스 `모든 사용자`(Anyone). 배포 버전 4(2027-01-01 17:03 KST, `ingest` 추가). 배포 ID는 그대로라 `/exec` URL 변동 없음.
 - 스프레드시트 시트 3개: `상담신청`(접수시각·이름·휴대폰·업종·지역·관심분야·문의·유입경로·상태) / `알림신청`(접수시각·최근갱신시각·이메일·업종·지역·관심분야·상태·알림횟수·마지막알림시각) / `수집이력`(자동 점검용 내부 시트). 각 시트 1행 헤더는 고정·굵게.
 
 ### API
@@ -315,9 +299,13 @@ firebase deploy --only hosting --project <프로젝트ID>
     → 검증(이름/휴대폰 형식/동의) → `상담신청` 시트 기록 → 오지웅 님께 알림 메일 1통(`🔔 [지원금 레이더] 새 상담 신청 — {이름}`, 시트 링크 포함).
   - `{"action":"subscribe", email, industry, region, category, page, utm}`
     → 검증(이메일 형식) → `알림신청` 시트 기록(같은 이메일 24시간 내 재신청은 새 행 없이 갱신) → **새 신청일 때만** 오지웅 님께 가벼운 알림 1통.
+  - `{"action":"ingest", token, announcements:[{id,title,org,region[],regionText,category,funding,fundingLabel,status,period,openDate,closeDate,deadline,url,originalUrl,applyUrl,summary,target,targetGroup,keywords[],gubun}], baseline?:true}`
+    → 토큰을 스크립트 속성 `INGEST_TOKEN`과 비교(다르면 `{"ok":false,"error":"unauthorized"}`) → `수집이력` 시트에서 이미 본 id는 건너뜀 → 새 id만 기록 → **상태=활성** 신청자 중 지역(전국 또는 신청 지역)·분야(전체 또는 일치)·업종 키워드(있으면)가 맞는 사람에게 공고 알림 메일(공고명·기관·접수기간·원문 링크) → 오지웅 님(ddonghand@gmail.com)께 신규 공고 요약 1통. 회당 최대 25통·`MailApp.getRemainingDailyQuota()` 확인·알림횟수/마지막알림시각 갱신. `baseline:true`는 메일 없이 `수집이력`에 기준선으로만 기록.
+    예시 응답: `{"ok":true,"mode":"ingest","received":2,"newCount":1,"skippedSeen":1,"alerted":1,"skipped":0,"mailQuotaBefore":88,"mailQuotaAfter":86,"errors":[]}`
   - 오류 응답: `{"ok":false,"error":"…","field":"name|phone|email|consent"}`
   - 시트 기록 시 `=`,`+`,`-`,`@`,`\t`로 시작하는 값은 앞에 `'`를 붙여 수식 실행을 막음.
-- `GET /exec?action=health` → `{"ok":true,"service":"sbiz-radar-2027-backend","time":"…","timezone":"Asia/Seoul","spreadsheetReady":true}`
+- `GET /exec?action=health` → `{"ok":true,"service":"sbiz-radar-2027-backend","version":"1.1.0","time":"…","timezone":"Asia/Seoul","spreadsheetReady":true}`
+- 2027-01-01 수정: 알림 메일 수신자를 `donghand@gmail.com` → **`ddonghand@gmail.com`(오지웅 님 실제 계정)** 로 고쳤습니다. 또 지역 매칭에서 `전국` 공고가 특정 지역 신청자와도 맞도록, 알림 대상은 `상태=활성`만 받도록 고쳤습니다.
 
 ### 프런트 동작
 
@@ -326,8 +314,37 @@ firebase deploy --only hosting --project <프로젝트ID>
 - 캐시버스터: `index.html`에서 `styles.css?v=20270101b`, `app.js?v=20270101b`.
 - 검증 스크립트: `scripts/verify_forms.py` (Playwright, 390px ×2). 실행: `LD_LIBRARY_PATH=/workspace/work/libs/usr/lib/x86_64-linux-gnu:/workspace/work/libs/lib/x86_64-linux-gnu python3 scripts/verify_forms.py`
 
-### 매일 자동 갱신 + 신규 공고 알림 — 현재 막힌 부분
+### 매일 자동 갱신 + 신규 공고 알림 — GitHub Actions + `ingest`로 해결
 
-- `dailyRefresh()`(소상공인24 통합공고 목록 조회 → 신규 `pbancId`/`SN+pbancSn` 감지 → 조건(지역·분야·업종 키워드)이 맞는 알림 신청자에게 메일 → 오지웅 님께 요약 1통, 1회 최대 25통·하루 한도 확인)와 `installDailyTrigger()`(매일 07:00 KST)는 구현되어 있습니다.
-- **그러나 2027-01-01 기준 소상공인24가 구글 서버(Apps Script)발 접속을 거부합니다.** `UrlFetchApp`으로 `www.sbiz24.kr`(루트·http/https·비www 모두) 호출 시 `Exception: 사용할 수 없는 주소`가 나고, 같은 스크립트에서 `example.com`은 200을 받습니다. (PC/리눅스에서는 같은 API가 정상 응답) 그래서 매일 자동 조회는 실제로 동작하지 않았고, 실패가 매일 반복되면 오류 메일이 쌓이므로 **트리거는 삭제**했습니다. 네트워크가 열리면 편집기에서 `installDailyTrigger()`를 실행하면 됩니다.
-- `testAlertPipeline()`은 네트워크 없이 매칭·발송 로직만 가짜 공고 2건으로 시험하는 함수입니다(조건에 맞는 신청자 1명에게 실제 메일 발송 — 시험 후 지우거나 그대로 둬도 됨).
+- **구글 서버(Apps Script)는 소상공인24에 접속할 수 없습니다.** `UrlFetchApp`으로 `www.sbiz24.kr` 호출 시 `Exception: 사용할 수 없는 주소`가 나므로, 매일 조회는 GitHub Actions가 맡습니다. (`dailyRefresh()`·`installDailyTrigger()`는 편집기에서 직접 실행할 수 있는 대체 경로로 남아 있고, 트리거는 꺼 둔 상태입니다 — 오류 메일 방지)
+- 흐름: GitHub Actions가 `fetch_sbiz24.py --detail all` → 이전 id 집합과 비교해 신규 id만 `notify_ingest.py` → `POST /exec` `action:"ingest"` → `ingest` 저장·매칭 발송.
+- `수집이력` 시트에는 2027-01-01 기준 기존 공고 698건을 기준선으로 기록해 두었습니다(메일 없음). 이후 새 id가 들어올 때만 알림이 갑니다.
+- `testAlertPipeline()`은 네트워크 없이 매칭·발송 로직만 가짜 공고 2건으로 시험하는 함수입니다(조건에 맞는 신청자 1명에게 실제 메일 발송).
+- `scripts/local_test_ingest.js`: QuickJS 목(mock)으로 `handleIngest_`의 토큰 거부·기준선·지역/분야/업종 매칭·중복 id 건너뛰기·`doPost` 라우팅을 점검하는 로컬 테스트(결과: ALL TESTS PASSED).
+
+---
+
+## 11. 배포 · 매일 자동화 (2027-01-01 완료)
+
+| 항목 | 내용 |
+|---|---|
+| 저장소 | https://github.com/ddonghand-hub/sbiz-radar-2027 (공개, 기본 브랜치 `main`) |
+| 공개 사이트 | **https://ddonghand-hub.github.io/sbiz-radar-2027/** — GitHub Pages, `main` 브랜치 `/(root)`, HTTPS 강제, `.nojekyll` |
+| 매일 자동 수집 | `.github/workflows/daily.yml` — `cron "0 22 * * *"`(07:00 KST) + `workflow_dispatch` |
+| 저장소 Secret | `RADAR_INGEST_TOKEN` (Actions → Secrets) → 워크플로 env `RADAR_INGEST_TOKEN` |
+| Apps Script 스크립트 속성 | `INGEST_TOKEN` (같은 값), 기존 `RADAR_SPREADSHEET_ID` |
+| 배포 방식 | GitHub Pages를 우선 사용(무료·저장소 푸시만으로 재배포). Firebase Hosting은 쓰지 않음 — `firebase.json`은 그대로 둠 |
+
+### 검증 기록 (2027-01-01)
+
+- **워크플로 1차(`workflow_dispatch`, run 53110077126)**: 러너에서 소상공인24 접속 성공(목록 723행 → 고유 698건, 상세 698/698, 11분 9초). 이 실행은 Secret 설정 전에 시작되어 ingest 단계에서 `RADAR_INGEST_TOKEN`이 비어 실패 → 커밋 건너뜀(데이터 손상 없음), 상세 캐시는 저장됨.
+- **워크플로 2차(run 53111573952)**: 캐시 복원으로 수집 16.5초, 신규 0건(전송 생략), `chore: daily sbiz24 grants update 2027-01-01` 커밋 `e12d70c` 푸시 성공 → Pages 자동 재빌드(44초) → 라이브 `data/grants.json`의 `generatedAt`이 `2027-01-01T17:13:47+09:00`로 갱신된 것 확인.
+- **`ingest` 실동작 테스트**: 가짜 공고 2건(`TEST-INGEST-0001`, `TEST-INGEST-0002`)과 임시 알림 신청자(경기·보조금/바우처·업종 키워드 임대료)로 확인 — 업종 불일치 시 발송 0통, 일치 시 `alerted:1`, 중복 id는 `skippedSeen:1`. 메일 수신 확인: 오지웅 님 요약(`[지원금 레이더] 새 공고 1건 · 알림 1통 발송`, `신청 조건에 맞는 새 공고 1건`, `새 공고 1건 · 알림 0통 발송`), `알림신청` 행의 알림횟수 1·마지막알림시각 갱신 확인. **테스트 후 `수집이력`의 TEST 행 2개·`알림신청` 테스트 행·테스트 메일 3통·임시 Google Doc 모두 삭제/휴지통 처리.**
+- **라이브 점검(Playwright 390×844)**: https://ddonghand-hub.github.io/sbiz-radar-2027/ — 콘솔 에러 0·페이지 예외 0, `data/grants.json` 200, 카드 12장, 매칭 128건, 데이터 스탬프 "소상공인24 실제 공고 698건", 상담 신청 1건 실제 제출 → 완료 화면·`상담신청` 시트 1행 기록 → 알림 메일 수신 → 이후 행/메일 삭제. 스크린샷: `downloads/sbiz-radar-2027-live.png`, `downloads/sbiz-radar-2027-live-consult.png`
+- `backend/Code.gs`는 공개 사이트에서 404(`https://ddonghand-hub.github.io/sbiz-radar-2027/backend/Code.gs`), 저장소 파일 목록에도 없음.
+
+### 남은 일 · 주의
+
+- `INGEST_TOKEN`·`RADAR_INGEST_TOKEN` 회전이 필요해지면 Apps Script 스크립트 속성과 GitHub Secret을 **같은 값으로 함께** 바꿔야 합니다.
+- GitHub Actions 로그·저장소는 공개이므로 Secret 값은 로그에 찍히지 않도록 스크립트가 토큰을 출력하지 않습니다.
+- 소상공인24 접속이 구글 서버에서 열리면 `dailyRefresh()` 트리거를 켜는 것으로 백업 경로를 쓸 수 있지만, 현재는 GitHub Actions 단일 경로입니다.
